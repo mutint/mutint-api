@@ -74,7 +74,8 @@ class IndexTestCase(_Fixture):
         self.assertEqual(__version__, body["mutint"])
         self.assertEqual(1, body["api"])
         self.assertEqual("/api/projects/", body["projects_url"])
-        self.assertEqual(["min_freq", "max_freq", "ignore_genes"], body["filter_parameters"])
+        self.assertEqual(["min_freq", "max_freq", "ignore_genes", "hide_callers"],
+                         body["filter_parameters"])
 
     def test_get_only(self):
         self.assertEqual(405, self.client.post("/api/projects/").status_code)

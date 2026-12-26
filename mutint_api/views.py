@@ -15,7 +15,7 @@ population's strain -- and never a link into a page.
 
 Two things a caller chooses, in the query string, the way a reader chooses them on a page:
 
-- **The filter.** `min_freq`, `max_freq` and `ignore_genes` are the pages' own parameters,
+- **The filter.** `min_freq`, `max_freq`, `ignore_genes` and `hide_callers` are the pages' own parameters,
   parsed by the same `ViewFilter`, so the API and the UI cannot disagree about what
   `min_freq=20` means. Unfiltered by default. Anything unparseable is a 400 rather than a
   quiet "everything": a caller who sent `min_freq=abc` and got every call back would have a
@@ -47,13 +47,14 @@ from mutint_common.version import __version__
 from mutint_experiment import paths
 from mutint_experiment.ancestor import exclude_all_ancestry
 from mutint_experiment.models import Experiment, Project, live
+from mutint_experiment.caller_policy import not_counted
 from mutint_filter.util import filter_mutation_calls, filtered_mutation_call_queryset
 from mutint_filter.view_filter import PARAMS as FILTER_PARAMS, ViewFilter
 from mutint_import.gd_import import export_gd_text
 from mutint_import.vcf_export import export_vcf_text
 from mutint_sample import ncbi
 from mutint_sample.call_sets import sources_of
-from mutint_sample.merged_calls import counted_calls, primary_calls
+from mutint_sample.merged_calls import counted_calls, primary_calls, without_callers
 from mutint_sample.models import MutationCall, Sample
 from mutint_sample.util import get_mutation_call_queryset, get_ordered_sample_queryset
 
@@ -90,19 +91,24 @@ def api(fn):
     return wrapped
 
 
-def _requested_calls(request, queryset):
-    """`queryset` as the caller wants it: every caller's calls, or with `merged` one per
-    sample and mutation."""
+def _requested_calls(request, queryset, view_filter=None):
+    """`queryset` as the client wants it: every caller's calls, or with `merged` one per
+    sample and mutation, as the experiment counts them.
+
+    Every caller's are the calls as stored: one somebody ignored is among them, and says so
+    (`review`), and so are those of a caller the experiment does not count
+    (`callers_not_counted`). `hide_callers` applies to both."""
     merged = request.GET.get("merged", "0").strip().lower()
     if merged in ("1", "true"):
-        return counted_calls(queryset)
+        return counted_calls(queryset, view_filter)
     if merged in ("0", "false", ""):
-        return primary_calls(queryset)
+        return without_callers(primary_calls(queryset, ignored=True),
+                               view_filter.hide_callers if view_filter else ())
     raise BadRequest("merged must be 1 or 0")
 
 
 def _requested_filter(request):
-    """The caller's filter, or None: the three page parameters, parsed by `ViewFilter`."""
+    """The caller's filter, or None: the page's own parameters, parsed by `ViewFilter`."""
     if not any(name in request.GET for name in FILTER_PARAMS):
         return None
     return ViewFilter.from_params(request.GET)
@@ -191,6 +197,7 @@ def experiment_payload(experiment):
         "created": experiment.date.isoformat() if experiment.date else None,
         "locked": experiment.locked_at is not None,
         "ancestor_sample_id": experiment.ancestor_id,
+        "callers_not_counted": list(not_counted(experiment)),
         "url": reverse("api_experiment", args=[experiment.id]),
         "samples_url": reverse("api_experiment_samples", args=[experiment.id]),
         "mutations_url": reverse("api_experiment_mutations", args=[experiment.id]),
@@ -281,6 +288,8 @@ def call_payload(call):
         "frequency": call.frequency,
         "present": call.present,
         "source": call.source or "",
+        # `ignored` or `kept` by a curator, or null.
+        "review": call.review,
     }
 
 
@@ -374,7 +383,8 @@ def experiment_mutations(request, pk):
     """Every call in the experiment, through the caller's filter, ancestor included."""
     experiment = _experiment(pk)
     view_filter = _requested_filter(request)
-    calls = filter_mutation_calls(_requested_calls(request, get_mutation_call_queryset(experiment.id)),
+    calls = filter_mutation_calls(_requested_calls(
+        request, get_mutation_call_queryset(experiment.id), view_filter),
                                   view_filter=view_filter)
     return JsonResponse({"experiment_id": experiment.id,
                          "ancestor_sample_id": experiment.ancestor_id,
@@ -467,7 +477,8 @@ def _strip_html(text):
 def genes(request):
     """Every gene named by a call in a public project, through the caller's filter."""
     view_filter = _requested_filter(request)
-    queryset, _ = filtered_mutation_call_queryset(counted_calls(exclude_all_ancestry(_public_calls())),
+    queryset, _ = filtered_mutation_call_queryset(counted_calls(
+        exclude_all_ancestry(_public_calls()), view_filter),
                                                   view_filter=view_filter)
     names = set()
     for entry in queryset.values_list("mutation__gene", flat=True).distinct():
@@ -506,7 +517,7 @@ def mutations(request):
         raise BadRequest("give at least one of gene, strain, project, experiment")
     view_filter = _requested_filter(request)
     calls = filter_mutation_calls(_requested_calls(request, exclude_all_ancestry(
-                                      _public_calls().filter(**criteria))),
+                                      _public_calls().filter(**criteria)), view_filter),
                                   view_filter=view_filter)
     samples = {}
     for call in calls:

@@ -27,7 +27,9 @@ too.
 
 **A call is one caller's word, and `source` is part of the contract.** A mutation two callers
 found in one sample is two calls; `?merged=1` gives the one the pages show. Unmerged is the
-default because a pull wants the record. A sample's `call_sets` names the values `source` takes,
+default because a pull wants the record: it includes the calls of callers the experiment does
+not count (`callers_not_counted` on the experiment) and the ones a curator ignored (each call's
+`review`), where the merged form leaves both out. A sample's `call_sets` names the values `source` takes,
 and `?source=` on its `.gd` and VCF asks for one caller's file.
 
 **Two ancestor rules, deliberately.** `experiments/<id>/mutations/` is a pull and publishes
