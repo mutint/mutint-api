@@ -25,6 +25,11 @@ direct check is so that a private project is *absent* (404) rather than forbidde
 the API cannot be used to learn what exists. Soft-deleted projects and experiments are absent
 too.
 
+**A call is one caller's word, and `source` is part of the contract.** A mutation two callers
+found in one sample is two calls; `?merged=1` gives the one the pages show. Unmerged is the
+default because a pull wants the record. A sample's `call_sets` names the values `source` takes,
+and `?source=` on its `.gd` and VCF asks for one caller's file.
+
 **Two ancestor rules, deliberately.** `experiments/<id>/mutations/` is a pull and publishes
 the record whole, ancestor included, with `ancestor_sample_id` beside it. `mutations/?gene=`
 is a question across experiments and subtracts designated ancestry the way Search does.

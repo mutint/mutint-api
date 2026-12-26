@@ -18,6 +18,7 @@ from django.test import TestCase, override_settings
 from mutint_experiment.models import Experiment, Project
 from mutint_import import breseq_folder
 from mutint_import.tests import breseq_fixture
+from mutint_sample.tests.second_caller import add_second_caller
 from mutint_sample.models import Mutation, Sample
 
 GD_FIXED = """#=GENOME_DIFF\t1.0
@@ -302,3 +303,34 @@ class FilesTestCase(_Fixture):
             self.assertEqual("/mutations/reference/%d/fasta" % self.experiment.id, body["fasta_url"])
         else:
             self.assertIsNone(body["fasta_url"])
+
+
+class SeveralCallersTestCase(_Fixture):
+    def setUp(self):
+        super().setUp()
+        add_second_caller(self.experiment)
+        self.path = "/api/experiments/%d/mutations/" % self.experiment.id
+
+    def test_every_callers_calls_or_one_per_mutation(self):
+        calls = self.get(self.path)[1]["calls"]
+        self.assertEqual(6, len(calls))
+        self.assertEqual({"breseq", "gatk"}, {call["source"] for call in calls})
+        merged = self.get(self.path, merged="1")[1]["calls"]
+        self.assertEqual(3, len(merged))
+        self.assertEqual({"breseq"}, {call["source"] for call in merged})
+        self.assertEqual(3, self.get("/api/mutations/", gene="thrA", merged=1,
+                                     experiment=self.experiment.id)[1]["count"])
+        self.assertEqual(400, self.get(self.path, merged="maybe")[0])
+
+    def test_the_filter_reads_the_merged_frequency(self):
+        """gatk puts everything at 37%; breseq leads."""
+        self.assertEqual(2, len(self.get(self.path, merged=1, min_freq=90)[1]["calls"]))
+
+    def test_a_sample_says_whose_results_it_holds_and_gives_each(self):
+        sample = self.samples[0]
+        body = self.get("/api/samples/%d/" % sample.id)[1]
+        self.assertEqual({"breseq", "gatk"}, {one["name"] for one in body["call_sets"]})
+        status, text = self.get(body["gd_url"], source="gatk")
+        self.assertIn("frequency=0.37", text)
+        self.assertNotIn("frequency=0.37", self.get(body["gd_url"])[1])
+        self.assertEqual(404, self.get(body["gd_url"], source="lofreq")[0])

@@ -26,6 +26,11 @@ Two things a caller chooses, in the query string, the way a reader chooses them 
   cross-experiment lookup (`mutations/?gene=`) subtracts designated ancestry, the way Search
   does: it is asking a question about evolution, and an ancestral mutation is the answer to
   a different one.
+
+**One mutation in one sample may be several calls**, one per caller that found it, each with its
+own `source` and frequency. `?merged=1` asks for one per sample and mutation, the one the pages
+show. Either way the filter reads the frequency the caller asked about: each call's own, or the
+merged one. Results kept for comparison and not counted are in neither.
 """
 
 import logging
@@ -47,6 +52,8 @@ from mutint_filter.view_filter import PARAMS as FILTER_PARAMS, ViewFilter
 from mutint_import.gd_import import export_gd_text
 from mutint_import.vcf_export import export_vcf_text
 from mutint_sample import ncbi
+from mutint_sample.call_sets import sources_of
+from mutint_sample.merged_calls import counted_calls, primary_calls
 from mutint_sample.models import MutationCall, Sample
 from mutint_sample.util import get_mutation_call_queryset, get_ordered_sample_queryset
 
@@ -81,6 +88,17 @@ def api(fn):
     wrapped.__name__ = fn.__name__
     wrapped.__doc__ = fn.__doc__
     return wrapped
+
+
+def _requested_calls(request, queryset):
+    """`queryset` as the caller wants it: every caller's calls, or with `merged` one per
+    sample and mutation."""
+    merged = request.GET.get("merged", "0").strip().lower()
+    if merged in ("1", "true"):
+        return counted_calls(queryset)
+    if merged in ("0", "false", ""):
+        return primary_calls(queryset)
+    raise BadRequest("merged must be 1 or 0")
 
 
 def _requested_filter(request):
@@ -119,7 +137,8 @@ def _experiment(pk):
 def _samples(experiment):
     # The ancestor too: a pull wants the whole record, and the experiment payload says
     # which sample the ancestor is.
-    return get_ordered_sample_queryset(experiment.id, include_ancestor=True)
+    return (get_ordered_sample_queryset(experiment.id, include_ancestor=True)
+            .prefetch_related("call_sets"))
 
 
 def _sample(pk):
@@ -223,6 +242,11 @@ def sample_payload(sample):
         "bam_stored": sample.bam_stored,
         "coverage_stored": sample.coverage_stored,
         "report_stored": sample.report_stored,
+        # Whose results the sample holds. `name` is a call's `source`, and what `?source=`
+        # takes on the two file links; a mutation added by hand has the source "manual" and no
+        # entry here.
+        "call_sets": [{"name": one.name, "caller": one.caller, "version": one.version,
+                       "is_primary": one.is_primary} for one in sample.call_sets.all()],
         "gd_url": reverse("api_sample_gd", args=[sample.id]),
         "vcf_url": reverse("api_sample_vcf", args=[sample.id]),
     }
@@ -350,7 +374,7 @@ def experiment_mutations(request, pk):
     """Every call in the experiment, through the caller's filter, ancestor included."""
     experiment = _experiment(pk)
     view_filter = _requested_filter(request)
-    calls = filter_mutation_calls(get_mutation_call_queryset(experiment.id),
+    calls = filter_mutation_calls(_requested_calls(request, get_mutation_call_queryset(experiment.id)),
                                   view_filter=view_filter)
     return JsonResponse({"experiment_id": experiment.id,
                          "ancestor_sample_id": experiment.ancestor_id,
@@ -390,20 +414,29 @@ def _file(text, filename, content_type="text/plain; charset=utf-8"):
     return response
 
 
+def _exported(request, pk, write, extension):
+    sample = _sample(pk)
+    sources = request.GET.getlist("source")
+    unknown = set(sources) - set(sources_of(sample))
+    if unknown:
+        raise Http404("sample %s has no results from %s" % (pk, ", ".join(sorted(unknown))))
+    stem = ".".join([str(sample.source_name or sample.id)] + sources)
+    return _file(write(sample, sources or None), "%s.%s" % (stem, extension))
+
+
 @api
 def sample_gd(request, pk):
-    """The sample's mutations as a GenomeDiff, the file the Add page imports."""
-    sample = _sample(pk)
-    return _file(export_gd_text(sample), "%s.gd" % (sample.source_name or sample.id))
+    """The sample's mutations as a GenomeDiff, the file the Add page imports: every caller's
+    in one, each mutation once, or with `?source=` (repeatable) those callers' only."""
+    return _exported(request, pk, export_gd_text, "gd")
 
 
 @api
 def sample_vcf(request, pk):
     """The sample's mutations as VCF -- core's `vcf_export`: the file the sample arrived as,
     byte for byte, or one generated from its mutations for a sample that came from a `.gd`,
-    whose header counts the mutations VCF cannot spell."""
-    sample = _sample(pk)
-    return _file(export_vcf_text(sample), "%s.vcf" % (sample.source_name or sample.id))
+    whose header counts the mutations VCF cannot spell. `?source=` as for `sample_gd`."""
+    return _exported(request, pk, export_vcf_text, "vcf")
 
 
 @api
@@ -434,7 +467,7 @@ def _strip_html(text):
 def genes(request):
     """Every gene named by a call in a public project, through the caller's filter."""
     view_filter = _requested_filter(request)
-    queryset, _ = filtered_mutation_call_queryset(exclude_all_ancestry(_public_calls()),
+    queryset, _ = filtered_mutation_call_queryset(counted_calls(exclude_all_ancestry(_public_calls())),
                                                   view_filter=view_filter)
     names = set()
     for entry in queryset.values_list("mutation__gene", flat=True).distinct():
@@ -472,7 +505,8 @@ def mutations(request):
     if not criteria:
         raise BadRequest("give at least one of gene, strain, project, experiment")
     view_filter = _requested_filter(request)
-    calls = filter_mutation_calls(exclude_all_ancestry(_public_calls().filter(**criteria)),
+    calls = filter_mutation_calls(_requested_calls(request, exclude_all_ancestry(
+                                      _public_calls().filter(**criteria))),
                                   view_filter=view_filter)
     samples = {}
     for call in calls:

@@ -22,8 +22,8 @@ Every endpoint answers JSON except the two file downloads. Errors answer JSON to
 | `GET /api/experiments/<id>/mutations/` | every mutation and every call in the experiment, matrix-shaped |
 | `GET /api/experiments/<id>/reference/` | the reference's contigs, and where the FASTA and GFF3 are served |
 | `GET /api/samples/<id>/` | one sample |
-| `GET /api/samples/<id>/gd` | the sample's mutations as a GenomeDiff file |
-| `GET /api/samples/<id>/vcf` | the sample's mutations as VCF |
+| `GET /api/samples/<id>/gd` | the sample's mutations as a GenomeDiff file; `?source=<name>` for one caller's |
+| `GET /api/samples/<id>/vcf` | the sample's mutations as VCF; `?source=` as above |
 | `GET /api/genes/` | every gene named by a call in a public project |
 | `GET /api/mutations/?gene=&strain=&project=&experiment=` | calls across public experiments matching the criteria |
 
@@ -32,6 +32,13 @@ Every endpoint answers JSON except the two file downloads. Errors answer JSON to
 `min_freq`, `max_freq` and `ignore_genes` are accepted wherever calls are answered, and mean
 exactly what they mean on the site's pages: the same parser reads both. Nothing is filtered
 unless you ask. A value that cannot be parsed is a 400, not an unfiltered answer.
+
+## Several callers
+
+A mutation found in one sample by two callers is two calls. Each has a `source`: the name of one
+of the sample's `call_sets`, or `manual` for a mutation added by hand. Add `?merged=1` to
+`experiments/<id>/mutations/` or `mutations/` for one call per sample and mutation, with the
+frequency the pages show. The filter then reads that frequency.
 
 ## The ancestor
 
