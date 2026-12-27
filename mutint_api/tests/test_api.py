@@ -14,7 +14,9 @@ import tempfile
 
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
+from mutint_experiment import accessions
 from mutint_experiment.models import Experiment, Project
 from mutint_import import breseq_folder
 from mutint_import.tests import breseq_fixture
@@ -180,6 +182,21 @@ class ExperimentsTestCase(_Fixture):
         status, body = self.get("/api/experiments/%d/" % self.experiment.id)
         self.assertEqual(self.samples[0].id, body["ancestor_sample_id"])
         self.assertIn(self.samples[0].id, [s["id"] for s in body["samples"]])
+
+    def test_accession_numbers_are_published_where_the_site_has_them(self):
+        url = reverse("api_experiment", args=[self.experiment.pk])
+        with self.settings(MUTINT_ACCESSIONS={}):
+            self.assertNotIn("accession", self.client.get(url).content.decode())
+        with self.settings(MUTINT_ACCESSIONS={"project": "TSTP", "experiment": "TSTX",
+                                              "sample": "TSTS"}):
+            accessions.ensure(self.experiment)
+            text = self.client.get(url).content.decode()
+            self.assertIn(self.experiment.accession, text)
+            for sample in Sample.objects.filter(population__experiment=self.experiment):
+                self.assertTrue(sample.accession)
+                self.assertIn(sample.accession, text)
+            self.assertIn(Project.objects.get(pk=self.experiment.project_id).accession, self.client.get(
+                reverse("api_project", args=[self.experiment.project_id])).content.decode())
 
     def test_a_private_sample_is_absent(self):
         private = Sample.objects.filter(population__experiment=self.private).first()

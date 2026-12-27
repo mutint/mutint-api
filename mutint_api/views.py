@@ -44,7 +44,7 @@ from mutint_common.constants import (REQUEST_ALL, REQUEST_TREATMENT, SAMPLE_TYPE
                                     SAMPLE_TYPE_MIXED)
 from mutint_common.logger import user_extra
 from mutint_common.version import __version__
-from mutint_experiment import paths
+from mutint_experiment import accessions, paths
 from mutint_experiment.ancestor import exclude_all_ancestry
 from mutint_experiment.models import Experiment, Project, live
 from mutint_experiment.caller_policy import not_counted
@@ -171,6 +171,11 @@ def _public_calls():
 
 # --- payloads ------------------------------------------------------------------------------
 
+def _accession(obj):
+    """Its permanent number, on a site that issues them; no key at all on one that does not."""
+    return {"accession": obj.accession} if accessions.enabled() else {}
+
+
 def project_payload(project, experiment_ids=None):
     if experiment_ids is None:
         experiment_ids = list(_experiments().filter(project=project)
@@ -183,6 +188,7 @@ def project_payload(project, experiment_ids=None):
         "created": project.date.isoformat() if project.date else None,
         "experiment_ids": experiment_ids,
         "url": reverse("api_project", args=[project.id]),
+        **_accession(project),
     }
 
 
@@ -203,6 +209,7 @@ def experiment_payload(experiment):
         "mutations_url": reverse("api_experiment_mutations", args=[experiment.id]),
         "reference_url": reverse("api_experiment_reference", args=[experiment.id]),
         "archive_url": reverse("api_experiment_archive", args=[experiment.id]),
+        **_accession(experiment),
     }
 
 
@@ -233,6 +240,7 @@ def sample_payload(sample):
         # The coordinate as it was imported (`A-F-I-R`), which is what a local instance
         # names the file it pulls, so the importer places it the same way.
         "source_name": sample.source_name or "",
+        **_accession(sample),
         "sample_type": SAMPLE_TYPE_MIXED if sample.is_mixed else SAMPLE_TYPE_CLONAL,
         "is_hypermutator": sample.is_hypermutator,
         "is_contaminated": sample.is_contaminated,
