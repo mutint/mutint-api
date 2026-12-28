@@ -168,6 +168,44 @@ class ExperimentsTestCase(_Fixture):
                          [entry["value"] for entry in body["inputs"]])
         self.assertEqual([1, 1], [entry["group"] for entry in body["inputs"]])
 
+    def test_a_sample_publishes_the_public_runs_it_came_from(self):
+        from mutint_sample import sequencing_runs
+        from mutint_sample.models import SampleRun, SequencingRun
+
+        sample = self.samples[0]
+        self.assertEqual([], self.get(reverse("api_sample", args=[sample.id]))[1]["sequencing_runs"])
+        sequencing_runs.save_pairings(sample, [
+            {"run": "SRR1111111", "basis": SampleRun.NAME, "note": "clone name"}], None)
+        SequencingRun.objects.update(biosample="SAMN00000001", study="PRJNA000001",
+                                     experiment="SRX0000001", reads=10)
+        [run] = self.get(reverse("api_sample", args=[sample.id]))[1]["sequencing_runs"]
+        self.assertEqual(
+            ("SRR1111111", "name", True, "clone name", "SAMN00000001", "PRJNA000001", 10),
+            (run["run"], run["basis"], run["inferred"], run["note"], run["biosample"],
+             run["study"], run["reads"]))
+        # The old group of that name is still there, and still something else.
+        self.assertIn("reference_genome", self.get(reverse("api_sample", args=[sample.id]))[1]["sequencing"])
+
+    def test_samples_are_found_by_run_and_a_private_one_is_not(self):
+        from mutint_sample import sequencing_runs
+        from mutint_sample.models import SampleRun, SequencingRun
+
+        hidden = Sample.objects.filter(population__experiment=self.private).first()
+        for sample in (self.samples[0], hidden):
+            sequencing_runs.save_pairings(sample, [
+                {"run": "SRR1111111", "basis": SampleRun.STATED, "note": ""}], None)
+        SequencingRun.objects.update(biosample="SAMN00000001", biosample_alias="SRS0000001",
+                                     study="PRJNA000001", experiment="SRX0000001",
+                                     submission="SRA0000001")
+        for query in ("run=SRR1111111", "experiment=srx0000001", "submission=SRA0000001",
+                      "biosample=SAMN00000001", "biosample=SRS0000001", "study=PRJNA000001"):
+            with self.subTest(query):
+                found = self.get(reverse("api_samples") + "?" + query)[1]["samples"]
+                self.assertEqual([self.samples[0].id], [one["id"] for one in found])
+        self.assertEqual([], self.get(reverse("api_samples") + "?run=SRR2222222")[1]["samples"])
+        for query in ("", "?run=PRJNA000001", "?run=SRR1111111&study=PRJNA000001"):
+            self.assertEqual(400, self.client.get(reverse("api_samples") + query).status_code)
+
     def test_what_an_imported_sample_publishes_is_what_the_importer_recorded(self):
         """The fixture builds its samples through the real breseq-folder importer, so this is
         core's own record travelling out rather than something the test planted."""

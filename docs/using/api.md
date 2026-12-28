@@ -22,11 +22,30 @@ Every endpoint answers JSON except the two file downloads. Errors answer JSON to
 | `GET /api/experiments/<id>/mutations/` | every mutation and every call in the experiment, matrix-shaped |
 | `GET /api/experiments/<id>/reference/` | the reference's contigs, and where the FASTA and GFF3 are served |
 | `GET /api/categories/` | the site's study categories, each with its definition and number of public experiments |
+| `GET /api/samples/?run=<SRR…>` | the public samples recorded as coming from a sequencing run; or `?experiment=<SRX…>`, `?submission=<SRA…>`, `?biosample=<SAMN… or SRS…>`, `?study=<PRJNA… or SRP…>` for any run of one. Exactly one is required |
 | `GET /api/samples/<id>/` | one sample |
 | `GET /api/samples/<id>/gd` | the sample's mutations as a GenomeDiff file; `?source=<name>` for one caller's |
 | `GET /api/samples/<id>/vcf` | the sample's mutations as VCF; `?source=` as above |
 | `GET /api/genes/` | every gene named by a call in a public project |
 | `GET /api/mutations/?gene=&strain=&project=&experiment=` | calls across public experiments matching the criteria |
+
+## Public sequencing runs
+
+Each sample carries `sequencing_runs`: the runs in the public read archives it is recorded as
+coming from. Empty for a sample nobody has matched to one.
+
+| Key | Holds |
+|---|---|
+| `run` | SRR, ERR or DRR |
+| `basis` | how the match was made: `downloaded` (MutInt fetched this run to make the sample), `read_files` (its read files are named for it), `stated` (by the paper or its authors), `name_and_reads`, `name` or `order` |
+| `inferred` | true for the last three |
+| `partial` | true when the sample has under 90% of the run's reads; null when either count is unknown |
+| `note` | free text from whoever recorded it |
+| `experiment`, `submission`, `biosample`, `biosample_alias`, `study`, `study_alias` | the archive's other numbers for the run; blank until looked up |
+| `submitted_name`, `reads`, `layout` | what the submitter called the sample, the run's read count as the archive gives it, and `PAIRED` or `SINGLE` |
+
+This is not `sequencing`, which is the reference and date named in the sample's own file, nor
+`inputs`, which is what the sample was made from on this site.
 
 ## Filtering
 

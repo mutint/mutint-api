@@ -52,7 +52,7 @@ from mutint_filter.util import filter_mutation_calls, filtered_mutation_call_que
 from mutint_filter.view_filter import PARAMS as FILTER_PARAMS, ViewFilter
 from mutint_import.gd_import import export_gd_text
 from mutint_import.vcf_export import export_vcf_text
-from mutint_sample import ncbi
+from mutint_sample import ncbi, sequencing_runs
 from mutint_sample.call_sets import sources_of
 from mutint_sample.merged_calls import counted_calls, primary_calls, without_callers
 from mutint_sample.models import MutationCall, Sample
@@ -145,7 +145,7 @@ def _samples(experiment):
     # The ancestor too: a pull wants the whole record, and the experiment payload says
     # which sample the ancestor is.
     return (get_ordered_sample_queryset(experiment.id, include_ancestor=True)
-            .prefetch_related("call_sets"))
+            .prefetch_related("call_sets", "sample_runs__run"))
 
 
 def _sample(pk):
@@ -256,6 +256,12 @@ def sample_payload(sample):
         # it was imported from -- with mates sharing a `group`. Empty for anything imported
         # before core started recording it, which is not backfilled.
         "inputs": list(sample.inputs),
+        # The public sequencing runs it is recorded as coming from, each with what the read
+        # archive says of the run and the `basis` of the match; `inferred` marks one made
+        # from a name or a count, and `partial` a sample holding under 90% of the run's
+        # reads (null where either count is unknown). Not `sequencing`, above, which is the
+        # reference and date the sample's file named.
+        "sequencing_runs": sequencing_runs.described(sample),
         "bam_stored": sample.bam_stored,
         "coverage_stored": sample.coverage_stored,
         "report_stored": sample.report_stored,
@@ -330,6 +336,7 @@ def index(request):
         "projects_url": reverse("api_projects"),
         "experiments_url": reverse("api_experiments"),
         "categories_url": reverse("api_categories"),
+        "samples_url": reverse("api_samples"),
         "genes_url": reverse("api_genes"),
         "mutations_url": reverse("api_mutations"),
         "filter_parameters": list(FILTER_PARAMS),
@@ -436,6 +443,28 @@ def experiment_reference(request, pk):
         "fasta_url": reverse("reference_fasta", args=[experiment.id]) if contigs else None,
         "gff3_url": reverse("reference_gff3", args=[experiment.id]) if contigs else None,
     })
+
+
+#: The parameters `/api/samples/` finds by, and the shape each takes.
+RUN_PARAMS = {"run": ("accession",), "experiment": ("experiment",),
+              "submission": ("submission",), "biosample": ("biosample", "biosample_alias"),
+              "study": ("study", "study_alias")}
+
+
+@api
+def samples(request):
+    """The public samples recorded as coming from a sequencing run, or from any run of an
+    archive experiment, submission, BioSample or study. One of the five is required."""
+    given = [(name, request.GET[name].strip()) for name in RUN_PARAMS
+             if request.GET.get(name, "").strip()]
+    if len(given) != 1:
+        raise BadRequest("give one of %s" % ", ".join(RUN_PARAMS))
+    name, number = given[0]
+    if sequencing_runs.column_for(number) not in RUN_PARAMS[name]:
+        raise BadRequest("%s is not the number of a %s" % (number, name))
+    found = (sequencing_runs.find(number, experiments=_experiments())
+             .prefetch_related("call_sets", "sample_runs__run"))
+    return JsonResponse({"samples": [sample_payload(one) for one in found]})
 
 
 @api

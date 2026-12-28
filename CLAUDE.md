@@ -55,3 +55,13 @@ and the like; a plugin's route names must not shadow a page's.
 `./mutint test mutint_api` from an assembled project; core has no plugin discovery. The
 fixture is a real breseq-folder import through `mutint_import.tests.breseq_fixture`, made
 public, beside a private one that must never appear.
+
+## Public sequencing runs
+
+Each sample payload carries `sequencing_runs`, core's `sequencing_runs.described(sample)`: the
+runs in the public read archives it is recorded as coming from, with the basis of each match.
+It is not `sequencing`, the older key beside it, which is the reference and date the sample's
+file named. `/api/samples/` finds public samples by exactly one of `run`, `experiment`,
+`submission`, `biosample` or `study`, and is a 400 with none: it is a finder, and listing
+every public sample is what an experiment's own `samples/` is for. It passes `_experiments()`
+to core's `find`, so the public rule stays this plugin's own.
