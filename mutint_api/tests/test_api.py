@@ -17,7 +17,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from mutint_experiment import accessions
-from mutint_experiment.models import Experiment, Project
+from mutint_experiment.models import Experiment, Project, StudyCategory
 from mutint_import import breseq_folder
 from mutint_import.tests import breseq_fixture
 from mutint_sample.tests.second_caller import add_second_caller
@@ -201,6 +201,25 @@ class ExperimentsTestCase(_Fixture):
     def test_a_private_sample_is_absent(self):
         private = Sample.objects.filter(population__experiment=self.private).first()
         self.assertEqual(404, self.get("/api/samples/%d/" % private.id)[0])
+
+
+class CategoriesTestCase(_Fixture):
+
+    def test_an_experiment_carries_them_and_the_list_counts_public_ones_only(self):
+        ltee = StudyCategory.objects.get(key="long-term-evolution")
+        self.experiment.categories.add(ltee)
+        self.private.categories.add(ltee, StudyCategory.objects.get(key="bioproduction"))
+        listed = {one["key"]: one["experiments"]
+                  for one in self.client.get("/api/categories/").json()["categories"]}
+        self.assertEqual((1, 0), (listed["long-term-evolution"], listed["bioproduction"]))
+        for word, found in (("long-term-evolution", 1), ("bioproduction", 0)):
+            experiments = self.client.get(
+                "/api/experiments/", {"category": word}).json()["experiments"]
+            self.assertEqual(found, len(experiments))
+        self.assertEqual(400, self.client.get("/api/experiments/?category=nope").status_code)
+        payload = self.client.get("/api/experiments/%d/" % self.experiment.pk).json()
+        self.assertEqual([{"key": "long-term-evolution", "name": "Long-term evolution"}],
+                         payload["categories"])
 
 
 class MutationsTestCase(_Fixture):

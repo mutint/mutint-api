@@ -16,11 +16,12 @@ Every endpoint answers JSON except the two file downloads. Errors answer JSON to
 | `GET /api/` | the MutInt version, the API version, and where the collections are |
 | `GET /api/projects/` | every public project, with its experiment ids |
 | `GET /api/projects/<id>/` | one project and its experiments |
-| `GET /api/experiments/` | every public experiment |
+| `GET /api/experiments/` | every public experiment; `?category=<key>` narrows to one study category |
 | `GET /api/experiments/<id>/` | one experiment, its populations and its samples |
 | `GET /api/experiments/<id>/samples/` | the samples alone; `?treatment=<label>` narrows to one treatment |
 | `GET /api/experiments/<id>/mutations/` | every mutation and every call in the experiment, matrix-shaped |
 | `GET /api/experiments/<id>/reference/` | the reference's contigs, and where the FASTA and GFF3 are served |
+| `GET /api/categories/` | the site's study categories, each with its definition and number of public experiments |
 | `GET /api/samples/<id>/` | one sample |
 | `GET /api/samples/<id>/gd` | the sample's mutations as a GenomeDiff file; `?source=<name>` for one caller's |
 | `GET /api/samples/<id>/vcf` | the sample's mutations as VCF; `?source=` as above |

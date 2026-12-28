@@ -44,9 +44,9 @@ from mutint_common.constants import (REQUEST_ALL, REQUEST_TREATMENT, SAMPLE_TYPE
                                     SAMPLE_TYPE_MIXED)
 from mutint_common.logger import user_extra
 from mutint_common.version import __version__
-from mutint_experiment import accessions, paths
+from mutint_experiment import accessions, categories, paths
 from mutint_experiment.ancestor import exclude_all_ancestry
-from mutint_experiment.models import Experiment, Project, live
+from mutint_experiment.models import Experiment, Project, StudyCategory, live
 from mutint_experiment.caller_policy import not_counted
 from mutint_filter.util import filter_mutation_calls, filtered_mutation_call_queryset
 from mutint_filter.view_filter import PARAMS as FILTER_PARAMS, ViewFilter
@@ -130,7 +130,8 @@ def _project(pk):
 def _experiments():
     return live(Experiment.objects.filter(project__is_public=True,
                                           project__deleted_at__isnull=True)
-                ).select_related("project").order_by("project__name", "name", "id")
+                ).select_related("project").prefetch_related("categories"
+                                                              ).order_by("project__name", "name", "id")
 
 
 def _experiment(pk):
@@ -204,6 +205,7 @@ def experiment_payload(experiment):
         "locked": experiment.locked_at is not None,
         "ancestor_sample_id": experiment.ancestor_id,
         "callers_not_counted": list(not_counted(experiment)),
+        "categories": [{"key": one.key, "name": one.name} for one in experiment.categories.all()],
         "url": reverse("api_experiment", args=[experiment.id]),
         "samples_url": reverse("api_experiment_samples", args=[experiment.id]),
         "mutations_url": reverse("api_experiment_mutations", args=[experiment.id]),
@@ -327,6 +329,7 @@ def index(request):
         "api": API_VERSION,
         "projects_url": reverse("api_projects"),
         "experiments_url": reverse("api_experiments"),
+        "categories_url": reverse("api_categories"),
         "genes_url": reverse("api_genes"),
         "mutations_url": reverse("api_mutations"),
         "filter_parameters": list(FILTER_PARAMS),
@@ -355,7 +358,23 @@ def project(request, pk):
 
 @api
 def experiments(request):
-    return JsonResponse({"experiments": [experiment_payload(e) for e in _experiments()]})
+    found = _experiments()
+    if request.GET.get("category"):
+        category = categories.find(request.GET["category"])
+        if category is None:
+            return JsonResponse({"error": "no study category %s" % request.GET["category"]},
+                                status=400)
+        found = found.filter(categories=category)
+    return JsonResponse({"experiments": [experiment_payload(e) for e in found]})
+
+
+@api
+def study_categories(request):
+    """The site's study categories, each with how many public experiments have it."""
+    used = {one.pk: one.n for one in categories.counts(_experiments())}
+    return JsonResponse({"categories": [
+        {"key": one.key, "name": one.name, "definition": one.definition,
+         "experiments": used.get(one.pk, 0)} for one in StudyCategory.objects.all()]})
 
 
 @api
