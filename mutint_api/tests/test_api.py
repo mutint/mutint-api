@@ -409,3 +409,41 @@ class SeveralCallersTestCase(_Fixture):
         self.assertIn("frequency=0.37", text)
         self.assertNotIn("frequency=0.37", self.get(body["gd_url"])[1])
         self.assertEqual(404, self.get(body["gd_url"], source="lofreq")[0])
+
+
+class VersionsTestCase(_Fixture):
+    """Released versions, on a site that has them; no trace on one that does not."""
+
+    ON = dict(MUTINT_ACCESSIONS={"project": "TSTP", "experiment": "TSTX", "sample": "TSTS"},
+              MUTINT_ACCESSION_VERSIONS=True)
+
+    def test_a_site_without_versions_has_none(self):
+        from django.test import override_settings
+
+        with override_settings(MUTINT_ACCESSION_VERSIONS=False):
+            self._has_none()
+
+    def _has_none(self):
+        self.assertNotIn("version", self.get("/api/experiments/%d/" % self.experiment.id)[1])
+        self.assertEqual(404, self.get("/api/experiments/%d/versions/" % self.experiment.id)[0])
+
+    def test_versions_are_listed_and_a_kept_archive_is_served(self):
+        from django.test import override_settings
+        from mutint_import import releases
+
+        with override_settings(**self.ON):
+            releases.release(self.experiment, None, "First release")
+            self.experiment.refresh_from_db()
+            self.assertEqual(1, self.get("/api/experiments/%d/" % self.experiment.id)[1]["version"])
+            listed = self.get("/api/experiments/%d/versions/" % self.experiment.id)[1]["versions"]
+            self.assertEqual([(1, "First release")],
+                             [(one["version"], one["note"]) for one in listed])
+            self.assertEqual({1}, {one["version"] for one in listed[0]["samples"]})
+            project = self.get("/api/projects/%d/versions/" % self.experiment.project_id)[1]
+            self.assertEqual([self.experiment.accession],
+                             [one["accession"] for one in project["versions"][0]["experiments"]])
+            url = "/api/experiments/%d/archive" % self.experiment.id
+            self.assertEqual(200, self.client.get(url, {"version": 1}).status_code)
+            self.assertEqual(404, self.client.get(url, {"version": 2}).status_code)
+            self.assertEqual(400, self.client.get(url, {"version": "x"}).status_code)
+

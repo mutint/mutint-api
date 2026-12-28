@@ -29,6 +29,20 @@ Every endpoint answers JSON except the two file downloads. Errors answer JSON to
 | `GET /api/genes/` | every gene named by a call in a public project |
 | `GET /api/mutations/?gene=&strain=&project=&experiment=` | calls across public experiments matching the criteria |
 
+## Versions
+
+On a site that releases versions of its numbers, a project, experiment or sample carries
+`version` beside `accession` (0 when never released), and:
+
+| Address | Answers |
+|---|---|
+| `/api/experiments/<id>/versions/` | each released version, newest first: `version`, `released_at`, `note`, and `samples` with the version each was at |
+| `/api/projects/<id>/versions/` | the same for a project, with `experiments` |
+| `/api/experiments/<id>/archive?version=N` | the archive as version N was released |
+
+Without `?version=`, the archive is the data as it stands, which may have changed since the
+newest version. A site that releases no versions has none of these.
+
 ## Public sequencing runs
 
 Each sample carries `sequencing_runs`: the runs in the public read archives it is recorded as

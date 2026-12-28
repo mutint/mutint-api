@@ -174,7 +174,17 @@ def _public_calls():
 
 def _accession(obj):
     """Its permanent number, on a site that issues them; no key at all on one that does not."""
-    return {"accession": obj.accession} if accessions.enabled() else {}
+    if not accessions.enabled():
+        return {}
+    # Its version too, on a site that releases them: 0 is never released.
+    versioned = {"version": obj.version} if accessions.versions_enabled() else {}
+    return {"accession": obj.accession, **versioned}
+
+
+def _versions(releases, held):
+    """A project's or an experiment's released versions, newest first."""
+    return {"versions": [{"version": one.version, "released_at": one.released_at.isoformat(),
+                          "note": one.note, held: getattr(one, held)} for one in releases]}
 
 
 def project_payload(project, experiment_ids=None):
@@ -514,12 +524,58 @@ def experiment_archive(request, pk):
     from mutint_import import archive
 
     experiment = _experiment(pk)
+    if request.GET.get("version"):
+        return _kept_archive(experiment, request.GET["version"])
     try:
         payload = archive.archive_bytes(experiment)
     except archive.ArchiveError:
         raise Http404("experiment %s has no reference genome to export" % pk)
     return _file(payload, archive.archive_filename(experiment),
                  content_type="application/zip")
+
+
+def _kept_archive(experiment, version):
+    """`?version=N`: the archive as that version was released, not as the data stands."""
+    from mutint_experiment.models import Release
+    from mutint_import import releases
+
+    if not version.isdigit():
+        raise BadRequest("version must be a whole number")
+    release = (Release.objects.filter(accession=experiment.accession, version=int(version)).first()
+               if accessions.versions_enabled() and experiment.accession else None)
+    kept = releases.open_release(release) if release else None
+    if kept is None:
+        raise Http404("experiment %s has no version %s" % (experiment.pk, version))
+    with kept:
+        return _file(kept.read(), "%s.%d.zip" % (release.accession, release.version),
+                     content_type="application/zip")
+
+
+def _require_versions():
+    if not accessions.versions_enabled():
+        raise Http404("this site releases no versions")
+
+
+@api
+def experiment_versions(request, pk):
+    """An experiment's released versions, newest first, each with its samples and the
+    version each was at. `archive?version=N` is that version's data."""
+    from mutint_import import releases
+
+    _require_versions()
+    experiment = _experiment(pk)
+    return JsonResponse(_versions(releases.releases_of(experiment.accession), "samples"))
+
+
+@api
+def project_versions(request, pk):
+    """A project's released versions, newest first, each with its experiments and the
+    version each was at."""
+    from mutint_import import releases
+
+    _require_versions()
+    return JsonResponse(_versions(releases.project_releases_of(_project(pk).accession),
+                                  "experiments"))
 
 
 def _strip_html(text):

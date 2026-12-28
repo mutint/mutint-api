@@ -65,3 +65,12 @@ file named. `/api/samples/` finds public samples by exactly one of `run`, `exper
 `submission`, `biosample` or `study`, and is a 400 with none: it is a finder, and listing
 every public sample is what an experiment's own `samples/` is for. It passes `_experiments()`
 to core's `find`, so the public rule stays this plugin's own.
+
+## Versions
+
+Where core's `accessions.versions_enabled()` is true, payloads carry `version` beside
+`accession`, `experiments/<id>/versions/` and `projects/<id>/versions/` list core's `Release`
+and `ProjectRelease` rows, and `archive?version=N` serves the kept file through
+`releases.open_release`. Off, the two lists are 404 and no payload has the key. The public
+rule is unchanged: every one of them goes through `_experiment` or `_project`.
+
