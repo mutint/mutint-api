@@ -21,7 +21,7 @@ Every endpoint answers JSON except the two file downloads. Errors answer JSON to
 | `GET /api/experiments/<id>/samples/` | the samples alone; `?treatment=<label>` narrows to one treatment |
 | `GET /api/experiments/<id>/mutations/` | every mutation and every call in the experiment, matrix-shaped |
 | `GET /api/experiments/<id>/reference/` | the reference's contigs, and where the FASTA and GFF3 are served |
-| `GET /api/categories/` | the site's study categories, each with its definition and number of public experiments |
+| `GET /api/categories/` | the site's study categories, each with its definition, its field (`biotechnology`, `medicine`, `fundamental` or empty) and number of public experiments |
 | `GET /api/samples/?run=<SRR…>` | the public samples recorded as coming from a sequencing run; or `?experiment=<SRX…>`, `?submission=<SRA…>`, `?biosample=<SAMN… or SRS…>`, `?study=<PRJNA… or SRP…>` for any run of one. Exactly one is required |
 | `GET /api/samples/<id>/` | one sample |
 | `GET /api/samples/<id>/gd` | the sample's mutations as a GenomeDiff file; `?source=<name>` for one caller's |

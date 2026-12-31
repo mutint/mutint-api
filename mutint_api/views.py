@@ -390,7 +390,7 @@ def study_categories(request):
     """The site's study categories, each with how many public experiments have it."""
     used = {one.pk: one.n for one in categories.counts(_experiments())}
     return JsonResponse({"categories": [
-        {"key": one.key, "name": one.name, "definition": one.definition,
+        {"key": one.key, "name": one.name, "definition": one.definition, "field": one.field,
          "experiments": used.get(one.pk, 0)} for one in StudyCategory.objects.all()]})
 
 
