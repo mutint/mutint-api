@@ -526,10 +526,14 @@ def experiment_archive(request, pk):
     experiment = _experiment(pk)
     if request.GET.get("version"):
         return _kept_archive(experiment, request.GET["version"])
-    try:
-        payload = archive.archive_bytes(experiment)
-    except archive.ArchiveError:
-        raise Http404("experiment %s has no reference genome to export" % pk)
+    # The latest release's kept file, while the data is still what it holds: nothing built.
+    from mutint_import import releases
+    payload = releases.current_archive(experiment)
+    if payload is None:
+        try:
+            payload = archive.archive_bytes(experiment)
+        except archive.ArchiveError:
+            raise Http404("experiment %s has no reference genome to export" % pk)
     return _file(payload, archive.archive_filename(experiment),
                  content_type="application/zip")
 
